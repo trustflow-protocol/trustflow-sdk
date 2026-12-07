@@ -188,7 +188,7 @@ const gigB = template.setAmount('20').build();
 gigA.amountXLM; // '10' — unaffected by gigB
 ```
 
-Throws `TrustFlowError` (`VALIDATION_ERROR`) when a required field is missing.
+Throws `TrustFlowError` (`VALIDATION_ERROR`) when a required field is missing. A deadline set with `setDeadline(blocks)` must be a positive whole number of ledgers. `build()` rejects `0`, negative, fractional and non-finite values with `error.field === 'deadlineBlocks'` (#711), instead of letting the contract reject them at submission.
 
 ## EscrowMonitor
 - `.on(event, handler)` — subscribe to escrow events; `handler` is narrowed to that event's payload
@@ -497,6 +497,12 @@ try {
 - `client.getAccountSummary({ account? })` — Returns `{ address, balanceXlm, sequence, subentryCount, trustlines }` from one Horizon request. `trustlines` lists credit-asset balances (`{ assetCode, assetIssuer, balance, limit }`); liquidity-pool shares are excluded. An unfunded account throws `ACCOUNT_NOT_FOUND`.
 - `fetchAccountSummary(address, network, retry?, horizonUrl?, timeoutMs?)` — The same request without a client, from `@trustflow/sdk`.
 
+## Testnet Funding, Keypair Preview and Sponsored Accounts (#770, #771, #775)
+
+- `fundTestnetAccount(address, { friendbotUrl?, timeoutMs? })` — Funds a testnet account through friendbot and is idempotent. Resolves `{ status: 'funded', hash }` for a new account and `{ status: 'already_funded' }` when friendbot reports the account already exists. Other failures throw `CONNECTION_ERROR`. Testnet only. `TESTNET_FRIENDBOT_URL` holds the default URL.
+- `previewNewAccount()` — Generates a keypair and returns only `{ publicKey }`. Use it for a preview. If the account will be used, generate a `Keypair` directly and keep its secret.
+- `buildSponsoredAccountOperations({ sponsor, newAccount })` — Prototype. Returns the begin-sponsoring, zero-balance create and end-sponsoring operations for sponsored account creation. Build the transaction with the sponsor as source, then sign it with both keys. The sponsor pays the reserve. See the [sponsored reserves spike](spikes/issue-775-sponsored-reserves.md).
+
 ## Batch CSV Helpers (`@trustflow/sdk/utils`, #777)
 
 Validate every row before the first submission, so a malformed row never leaves earlier rows half-submitted.
@@ -758,10 +764,17 @@ callers get a typed, actionable `error.code` (e.g. `ASSEMBLY_ERROR`, `SIMULATION
   transaction in progressively higher fee-bump envelopes when confirmation polling times
   out. Each step reads the latest Soroban RPC p90 inclusion fee and multiplies the previous
   base fee (default multiplier: 2); `onFeeBump` receives the old/new hashes and fee details.
+  A `txBAD_SEQ` rejection of an envelope that is already on ledger resolves as success with
+  the original ledger (#765). Pass `signal` (an `AbortSignal`) to stop confirmation polling and
+  further fee bumps. An aborted submission resolves with a `SUBMISSION_ERROR` that names the
+  hash, and the transaction may still confirm (#766). `onProgress(stage)` is called once with
+  `broadcasting` when the envelope is sent and once with `confirming` when polling starts, so a
+  UI can show where a submission is. A fee-bump escalation reports both again (#768).
 - `.run(params)` — convenience method chaining assemble → prepare → sign → submit; when
   submission fails for a fee-related reason (`TRY_AGAIN_LATER`, insufficient fee) and
   `submit.feeBump` is configured, automatically builds, signs, and resubmits a fee-bump
-  transaction before giving up
+  transaction before giving up. Without a pinned `baseFee`, that bump escalates from current
+  Soroban RPC fee stats rather than the fee the node just rejected (#767)
 
 ```typescript
 import { TransactionPipeline, TrustFlowClient } from '@trustflow/sdk';
@@ -1055,6 +1068,16 @@ const { profile, loading, error, update } = useProfile(profileClient, address);
 Fetches and manages a user's profile from the backend API:
 - Automatically re-fetches when `address` changes, resetting state appropriately.
 - `update(params)` — updates the user's profile via `ProfileClient.updateProfile`.
+
+### `useDisputeStatus` (#783)
+```typescript
+const { dispute, status, loading, error, refresh } = useDisputeStatus(disputeClient, escrowId, { interval: 5000 });
+```
+Polls the backend for a dispute's status, built on `usePolling`:
+- Polling **pauses while the tab is hidden** and fetches once when the tab is shown again. Pass `pauseWhenHidden: false` to keep polling in the background.
+- Polling stops once the dispute is `resolved` or `cancelled`.
+- `source` is anything with `getDispute(escrowId)`, so a `DisputeClient` works directly. Pass `null` as `escrowId` to stay idle.
+- A failed fetch sets `error` and polling continues, so a transient outage recovers on its own.
 
 ### `useJuror`
 ```typescript
