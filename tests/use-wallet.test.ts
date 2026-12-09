@@ -354,6 +354,72 @@ describe('useWallet', () => {
     expect(result.current.wallet).toBe(albedoConnection);
   });
 
+  it('resets loading and ignores an in-flight connect that resolves after disconnect (#1001)', async () => {
+    let resolveConnect: (w: WalletConnection) => void = () => undefined;
+    mockConnect.mockReturnValueOnce(
+      new Promise<WalletConnection>((resolve) => {
+        resolveConnect = resolve;
+      }),
+    );
+    mockDisconnect.mockResolvedValueOnce(undefined);
+    const { result } = renderHook(() => useWallet());
+
+    let pending: Promise<WalletConnection>;
+    act(() => {
+      pending = result.current.connect();
+    });
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      await result.current.disconnect();
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.wallet).toBeNull();
+    expect(result.current.isConnected).toBe(false);
+
+    await act(async () => {
+      resolveConnect(connection);
+      await expect(pending).resolves.toBe(connection);
+    });
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.wallet).toBeNull();
+    expect(result.current.isConnected).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('resets loading and ignores an in-flight connect that rejects after disconnect (#1001)', async () => {
+    let rejectConnect: (error: Error) => void = () => undefined;
+    mockConnect.mockReturnValueOnce(
+      new Promise<WalletConnection>((_resolve, reject) => {
+        rejectConnect = reject;
+      }),
+    );
+    mockDisconnect.mockResolvedValueOnce(undefined);
+    const { result } = renderHook(() => useWallet());
+
+    let pending: Promise<WalletConnection>;
+    act(() => {
+      pending = result.current.connect();
+    });
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      await result.current.disconnect();
+    });
+    expect(result.current.loading).toBe(false);
+
+    await act(async () => {
+      rejectConnect(new Error('User rejected the request'));
+      await expect(pending).rejects.toThrow('User rejected the request');
+    });
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.wallet).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.isRejected).toBe(false);
+  });
+
   describe('unmount (#782)', () => {
     /** Wraps the hook in StrictMode, which mounts, unmounts and remounts effects. */
     function StrictWrapper({ children }: { children: ReactNode }) {
