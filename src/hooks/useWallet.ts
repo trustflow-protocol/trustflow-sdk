@@ -8,9 +8,10 @@ import { clearAllSessions } from '../auth/session';
  * React hook for managing wallet connection lifecycle, handling rejections gracefully,
  * and enabling instant retries without requiring a page reload.
  *
- * Overlapping `connect()` calls are latest-call-wins: a call that has been
- * superseded never updates `wallet`, `loading`, `error`, or `isRejected`, though
- * its own promise still resolves or rejects with its original result.
+ * Overlapping `connect()` calls (and `disconnect()` calls while a `connect()`
+ * is in flight) are latest-call-wins: a call that has been superseded never
+ * updates `wallet`, `loading`, `error`, or `isRejected`, though its own promise
+ * still resolves or rejects with its original result.
  *
  * A call that settles after the component has unmounted resolves or rejects as
  * usual but leaves state alone, so no update reaches an unmounted component (#782).
@@ -74,6 +75,10 @@ export function useWallet() {
   }, [connect]);
 
   const disconnect = useCallback(async () => {
+    const callId = ++callIdRef.current;
+    if (mountedRef.current) {
+      setLoading(false);
+    }
     try {
       await disconnectWallet();
     } finally {
@@ -82,8 +87,9 @@ export function useWallet() {
       // outlive the connection they belonged to (#347), so a later
       // reconnect has to re-sign the challenge instead of reusing them.
       clearAllSessions();
-      if (mountedRef.current) {
+      if (mountedRef.current && callId === callIdRef.current) {
         setWallet(null);
+        setLoading(false);
         setError(null);
         setIsRejected(false);
       }
