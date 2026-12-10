@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Contract simulation diagnostic events (#920)
+
+- Issue #920: A failed simulation's `error` message now has the panic/log text decoded from the response's diagnostic events appended, instead of only the generic `Error(Contract, #n)` status. `SimulationOutcome`, `SimulationResult` and `ContractCallResult` also expose the decoded messages as `diagnosticMessages`. Affects `invokeContract`, `simulateContractCall` and `readContractState`.
+
 ### Transaction pipeline: duplicate submits, abort, fee-rejection bumps and progress (#765, #766, #767, #768)
 
 - Issue #765: A resubmitted envelope that the node rejects with `txBAD_SEQ` now resolves as success when a lookup shows an earlier broadcast of it landed. `submit()` returns that ledger, so an idempotent retry no longer throws. Before, `run()` treated the rejection as a stale sequence and rebuilt a new transaction, which could run the operation a second time. An envelope that is not on ledger keeps its `SUBMISSION_ERROR`.

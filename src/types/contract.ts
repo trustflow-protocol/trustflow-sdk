@@ -59,6 +59,12 @@ export interface ContractCallResult {
    * Set only when the simulation itself failed.
    */
   errorKind?: ContractErrorKind;
+  /**
+   * Human-readable panic/log messages decoded from the simulation's
+   * diagnostic events, when the node's response carried any (#920). `error`
+   * already has these appended, so most callers can ignore this field.
+   */
+  diagnosticMessages?: string[];
 }
 
 /** Failure class reported in {@link ContractCallResult.errorKind}. */
