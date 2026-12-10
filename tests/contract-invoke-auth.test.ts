@@ -76,3 +76,49 @@ describe('invokeContract with signAndSubmit against the real stellar-sdk (#433)'
     expect(operation.auth?.map((entry) => entry.toXDR('base64'))).toEqual([auth.toXDR('base64')]);
   });
 });
+
+/** A diagnostic "log" event carrying a human-readable panic message, as the RPC returns it. */
+function buildDiagnosticEvent(message: string): xdr.DiagnosticEvent {
+  return new xdr.DiagnosticEvent({
+    inSuccessfulContractCall: false,
+    event: new xdr.ContractEvent({
+      ext: new xdr.ExtensionPoint(0),
+      contractId: null,
+      type: xdr.ContractEventType.diagnostic(),
+      body: new xdr.ContractEventBody(
+        0,
+        new xdr.ContractEventV0({
+          topics: [xdr.ScVal.scvSymbol('log')],
+          data: xdr.ScVal.scvString(message),
+        }),
+      ),
+    }),
+  });
+}
+
+describe('invokeContract surfaces diagnostic events on a failed simulation (#920)', () => {
+  it('includes the contract panic message carried in the diagnostic events', async () => {
+    const panicMessage = 'escrow is already released';
+    const server = {
+      getAccount: jest.fn().mockResolvedValue(new Account(CALLER, '1')),
+      simulateTransaction: jest.fn().mockResolvedValue({
+        _parsed: true,
+        id: 'simulation-2',
+        latestLedger: 1,
+        events: [buildDiagnosticEvent(panicMessage)],
+        error: 'HostError: Error(Contract, #1)',
+      }),
+    };
+    const client = {
+      contractId: CONTRACT_ID,
+      getSorobanServer: () => server,
+      getNetworkPassphrase: () => PASSPHRASE,
+      resolveAccount: () => null,
+    } as unknown as TrustFlowClient;
+
+    const result = await invokeContract(client, 'release', [], CALLER);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(panicMessage);
+  });
+});

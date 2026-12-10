@@ -25,6 +25,13 @@ export interface SimulationOutcome {
    */
   rawReturnValue?: xdr.ScVal;
   error?: string;
+  /**
+   * Human-readable panic/log messages decoded from the simulation's
+   * diagnostic events, when the node's response carried any (#920). `error`
+   * already has these appended, so most callers can ignore this field; it
+   * exists for callers that want the messages without re-parsing `error`.
+   */
+  diagnosticMessages?: string[];
   /** True when the simulation needs expired ledger entries restored before it can succeed. */
   needsRestore?: boolean;
   /** The restore preamble the RPC returned, when `needsRestore` is true. */
@@ -42,6 +49,28 @@ export interface SimulationOutcome {
    * fields above carry.
    */
   response?: rpc.Api.SimulateTransactionSuccessResponse;
+}
+
+/**
+ * Soroban diagnostic events carry the human-readable panic/log messages a
+ * failed contract call produced; `isSimulationError` only exposes the
+ * generic `Error(Contract, #n)` status, discarding them (#920). Decodes each
+ * event's data with the untyped `scValToNative` and keeps the string
+ * payloads, which is how `log!`/panic messages are represented.
+ */
+function extractDiagnosticMessages(events: xdr.DiagnosticEvent[] | undefined): string[] {
+  if (!events?.length) return [];
+  const messages: string[] = [];
+  for (const diagnosticEvent of events) {
+    const native = scValToNative(diagnosticEvent.event().body().v0().data());
+    if (typeof native === 'string' && native.length > 0) {
+      messages.push(native);
+    } else if (Array.isArray(native)) {
+      const joined = native.filter((v): v is string => typeof v === 'string').join(' ');
+      if (joined) messages.push(joined);
+    }
+  }
+  return messages;
 }
 
 /**
@@ -89,7 +118,11 @@ export async function simulateTransaction(
     );
 
     if (rpc.Api.isSimulationError(result)) {
-      logger.warn('Contract simulation returned error', { error: result.error });
+      const diagnosticMessages = extractDiagnosticMessages(result.events);
+      const error = diagnosticMessages.length
+        ? `${result.error} (${diagnosticMessages.join('; ')})`
+        : result.error;
+      logger.warn('Contract simulation returned error', { error, diagnosticMessages });
       const cost = (result as any).cost ?? { cpuInsns: '0', memBytes: '0' };
       return {
         success: false,
@@ -97,7 +130,8 @@ export async function simulateTransaction(
           cpuInsns: String(cost.cpuInsns ?? '0'),
           memBytes: String(cost.memBytes ?? '0'),
         },
-        error: result.error,
+        error,
+        diagnosticMessages: diagnosticMessages.length ? diagnosticMessages : undefined,
       };
     }
 

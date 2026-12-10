@@ -9,6 +9,8 @@ export interface SimulationResult {
   cost: { cpuInsns: string; memBytes: string };
   returnValue?: unknown;
   error?: string;
+  /** Diagnostic panic/log messages decoded from the simulation response, when any (#920). */
+  diagnosticMessages?: string[];
   /** True when the simulation needs expired ledger entries restored before it can succeed. */
   needsRestore?: boolean;
   /** The restore preamble the RPC returned, when `needsRestore` is true. */
@@ -125,6 +127,7 @@ export async function simulateContractCall(
       cost: outcome.cost,
       returnValue: outcome.returnValue,
       error: outcome.error,
+      diagnosticMessages: outcome.diagnosticMessages,
       needsRestore: outcome.needsRestore,
       restorePreamble: outcome.restorePreamble,
     };

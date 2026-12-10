@@ -137,6 +137,7 @@ export async function invokeContract(
         success: false,
         error: simulation.error,
         errorKind: classifySimulationError(simulation.error),
+        diagnosticMessages: simulation.diagnosticMessages,
       };
     }
 
